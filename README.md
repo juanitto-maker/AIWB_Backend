@@ -1,8 +1,8 @@
-# AIWB (AI Workbench) 🤖
+# AIWB (AI Workbench)
 
 > Tired of one-shot AI prompts that miss the mark? Stop wrestling with single models. **Start orchestrating them.**
 
-AIWB is a command-line toolkit for developers who want to elevate their AI-driven workflow. It introduces a powerful **Generator-Verifier** loop, turning a simple prompt into a sophisticated, multi-stage collaboration between different AI models.
+AIWB is a command-line AI orchestration platform for developers who want to elevate their AI-driven workflows. Its signature **Generator-Verifier loop** turns a simple prompt into a sophisticated multi-stage collaboration between different AI models — and as of this refactor, it can also be driven **headlessly as a backend** by bots, CI pipelines, and automation tools.
 
 <div align="center">
 
@@ -14,9 +14,32 @@ AIWB is a command-line toolkit for developers who want to elevate their AI-drive
 
 ---
 
-## 💡 The Core Concept: AI Collaboration
+## Why AIWB_Backend? (The Refactoring Story)
 
-The magic of AIWB is its unique feedback loop. It mimics a professional developer and code reviewer team, resulting in higher-quality, refined output.
+The original AIworkbench was an interactive CLI tool for developers in a terminal. It was excellent for that — but it was *only* that. Every piece of UI code assumed a live human at the keyboard, making it impossible for external systems to drive AIWB programmatically.
+
+This fork (`AIWB_Backend`) breaks that assumption, transforming AIWB into a **reusable AI engine backend** that can serve:
+
+- **Clide** — a bot/automation platform that orchestrates AI workflows via skills
+- **CI/CD pipelines** — automated code generation, review, and debugging
+- **Any script or service** — structured AI output without a terminal dependency
+
+Key changes in this refactoring (see [docs/BACKEND_MODE.md](docs/BACKEND_MODE.md) for full details):
+
+| Change | Why |
+|--------|-----|
+| `aiwb headless` command | Full Generator-Verifier pipeline with no interactive prompts |
+| `AIWB_HEADLESS` guards in all UI functions | TUI auto-resolves without blocking in non-interactive environments |
+| `backend-poc.sh` dual-mode entry point | JSON-in/JSON-out API call *and* full pipeline mode |
+| `aiwb_mktemp` / `get_tmp_dir` utilities | Replaces hardcoded `/tmp` — broken on Android/Termux |
+| `safe_cwd()` + startup CWD check | Survives spawning from bots where the working directory has vanished |
+| `AIWB_HEADLESS_TIMEOUT` watchdog | Automatic timeout for unattended pipeline runs |
+
+---
+
+## The Core Concept: AI Collaboration
+
+AIWB mimics a professional developer-reviewer team through its feedback loop:
 
 ```mermaid
 graph TD
@@ -32,157 +55,215 @@ graph TD
 
 ---
 
-## ✨ Features at a Glance
+## Features at a Glance
 
 | Feature | Description |
-| :--- | :--- |
-| **Mode-Based Workflows** | Powerful `/make`, `/tweak`, and `/debug` modes with structured, multi-step AI workflows for complex tasks. |
-| **Hybrid AI Engine** | Go beyond single-model prompting. Our unique Generator-Verifier loop uses multiple AIs to create, critique, and improve work autonomously. |
-| **Multi-Provider Support** | Support for Gemini, Claude, OpenAI, Groq, xAI/Grok, and Ollama (local models) - switch providers on the fly. |
-| **GitHub Integration** | Full GitHub support like Claude Code - clone repos, manage issues, create PRs, commit & push, all from the command line. |
-| **Smart Cost Control** | Built-in cost estimation and tracking. View real-time spending breakdown by provider and never get surprised by API bills. |
-| **Context Management** | Upload files and directories to provide context to AI. Supports multiple file types and intelligent context building. |
-| **Built for the Command Line** | Fast, keyboard-driven interface with beautiful TUI using `gum`, designed for power users on Linux, macOS, and Android (Termux). |
-| **Open & Extensible** | Modular architecture with plugin support. Easily add new models, templates, and extend functionality. |
+|:---|:---|
+| **Generator-Verifier Loop** | Two-stage AI collaboration: one model generates, another critiques |
+| **Mode-Based Workflows** | `/make`, `/tweak`, `/debug` — structured, multi-step AI workflows |
+| **Headless / Backend Mode** | `aiwb headless` for bot/CI use with zero interactive dependencies |
+| **JSON API Entry Point** | `backend-poc.sh` accepts JSON input, returns JSON output |
+| **Multi-Provider Support** | Gemini, Claude, OpenAI, Groq, xAI/Grok, Ollama — switch on the fly |
+| **Swarm Mode** | Multi-agent map-reduce processing for large codebases |
+| **GitHub Integration** | Clone, commit, push, PR, issue management — all from the CLI |
+| **Smart Context Management** | Upload files/dirs; persistent context state across sessions |
+| **Chat-First Workflow** | Natural language intent detection — no slash commands required |
+| **Cost Tracking** | Real-time token estimation and per-provider spending breakdown |
+| **Secure Key Storage** | Optional `age`-encrypted API key storage |
+| **Cross-Platform** | Linux, macOS, Android (Termux) — with graceful TUI fallbacks |
 
 ---
 
-## 🚀 Get Started in 3 Steps
+## Architecture Overview
 
-Get up and running in minutes.
+```
+aiwb  (main executable, ~3,700 lines)
+├── lib/
+│   ├── api.sh           — AI provider integrations (6 providers)
+│   ├── modes.sh         — /make, /tweak, /debug workflows
+│   ├── github.sh        — Full GitHub/git integration
+│   ├── security.sh      — API key encryption & management
+│   ├── swarm.sh         — Multi-agent swarm processing
+│   ├── context_state.sh — Persistent context state across sessions
+│   ├── editor.sh        — Code editor integration
+│   ├── chat_router.sh   — Intent detection & auto-routing
+│   ├── ui.sh            — Terminal UI (gum-powered with fallback)
+│   ├── error.sh         — Error handling & diagnostics
+│   ├── config.sh        — Configuration management
+│   └── common.sh        — Cross-platform utilities & logging
+├── backend-poc.sh        — Headless backend entry point
+└── docs/                 — 40+ markdown documentation files
+```
 
-### 1\. Install AIWB
+---
+
+## Get Started in 3 Steps
+
+### 1. Install AIWB
+
 ```bash
 # One-line install (recommended)
 curl -fsSL https://raw.githubusercontent.com/juanitto-maker/AIworkbench/main/install.sh | bash
 
-# Or manual install
+# Manual install
 git clone https://github.com/juanitto-maker/AIworkbench.git
-cd AIworkbench
-./install.sh
+cd AIworkbench && ./install.sh
 
-# Fresh (purged) install for Termux (recommended)
+# Termux (Android)
 curl -fsSL https://raw.githubusercontent.com/juanitto-maker/AIworkbench/main/install-termux.sh | bash
-# After install completes, start using aiwb from any directory:
-aiwb
 ```
 
-### 2\. Add to PATH
-Ensure `~/.local/bin` is on your PATH:
+### 2. Add to PATH
+
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
 source ~/.bashrc
 ```
 
-### 3\. Configure API Keys
-```bash
-# Start AIWB and use the interactive setup
-aiwb
-# Then type: /keys
+### 3. Configure API Keys
 
-# Or configure manually
+```bash
+aiwb           # Start interactive mode
+> /keys        # Configure keys interactively
+
+# Or from the command line
 aiwb keys
 ```
 
 ---
 
-## 🤖 AI Assistant Usage
-
-When using Claude Code or similar AI assistants with this codebase:
-
-**IMPORTANT:** Read `context/docs/CLAUDE_QUICK_REF.md` before starting work.
-
-This ensures efficient context loading and preserves rate limits by instructing the AI to:
-- Load only 1-3 files initially
-- Expand context incrementally as needed
-- Focus on specific files mentioned in your request
-- Ask before loading additional dependencies
-
-**Quick start:** Begin your session with:
-Read context/docs/CLAUDE_QUICK_REF.md first, then [your task]
-
----
-
-## 🗺️ Roadmap
-
-We're on a mission to build the ultimate command-line AI assistant. Join us!
-
-For a detailed breakdown of our future plans, see the [docs/ROADMAP.md](docs/ROADMAP.md) file.
-
----
-
-## 💻 Quick Usage Examples
+## Quick Usage Examples
 
 ### Interactive Chat
-```bash
-# Start interactive mode
-aiwb
 
-# Try these commands
-> /make              # Enter make mode to generate code
+```bash
+aiwb                         # Start interactive mode
+> /make                      # Generate code from scratch
 > /quick Create a Python password generator
-> /wizard            # Guided workflow for beginners
-> /help              # Show all commands
+> /wizard                    # Guided beginner workflow
+> /help                      # Show all commands
 ```
 
 ### Mode-Based Workflows
+
 ```bash
 aiwb
-> /make              # Enter make mode
+> /make
 make> prompt Create a REST API for user management
-make> model          # Choose your AI model
+make> model          # Choose provider/model
 make> uploads ./docs/ ./src/
 make> check Focus on security and error handling
-make> run            # Execute with cost estimation
+make> run            # Execute with cost estimate
 ```
 
-### Quick Commands
+### GitHub Integration
+
 ```bash
-# One-shot generation with verification
-aiwb quick "Create a sorting algorithm in Python"
-
-# Start with wizard (great for beginners)
-aiwb wizard
-
-# Check system health
-aiwb doctor
-```
-
-### GitHub Integration (Like Claude Code)
-```bash
-# Interactive GitHub menu
-aiwb github
-
-# Quick commands
-aiwb github status          # Show git status
+aiwb github status          # Git status with auto-fetch
+aiwb github sync            # Unified pull/push workflow
 aiwb github commit "msg"    # Commit changes
 aiwb github push            # Push to remote
 aiwb github pr create       # Create pull request
 aiwb github issue create    # Create issue
-
-# In chat mode
-> /github                   # Open GitHub menu
-> /github status            # Quick status check
 ```
+
+### Headless / Backend Mode
+
+For automation, CI pipelines, or bot integration:
+
+```bash
+# Full Generator-Verifier pipeline (no TUI)
+aiwb headless \
+  --mode make \
+  --instruct prompt.md \
+  --model gemini:gemini-2.5-flash \
+  --verifier claude:claude-haiku-4-5-20251001 \
+  --context ./src/ \
+  --output result.md \
+  --timeout 300
+
+# JSON API — single call, JSON in → JSON out
+./backend-poc.sh '{"prompt":"explain this code","provider":"gemini","model":"2.5-flash"}'
+```
+
+See [docs/BACKEND_MODE.md](docs/BACKEND_MODE.md) for the complete headless API reference.
 
 ### Configuration
+
 ```bash
-# Manage API keys (includes GitHub token)
-aiwb keys
-
-# Configure settings
-aiwb settings
-
-# Check costs
-aiwb costs
+aiwb keys        # Manage API keys
+aiwb settings    # Configure provider/model preferences
+aiwb costs       # View spending breakdown
+aiwb doctor      # System health check
 ```
 
-For detailed documentation, see [QUICKSTART.md](QUICKSTART.md), [docs/GITHUB_INTEGRATION.md](docs/GITHUB_INTEGRATION.md), and [docs/](docs/).
+---
 
-## ❤️ Join the Crew & Support
+## Supported AI Providers
 
-This is an open-source project built by and for the community. Please consider contributing or supporting our work.
+| Provider | Free Tier | Notable Models |
+|----------|-----------|----------------|
+| **Gemini** (Google) | Yes | gemini-2.5-flash, gemini-2.0-flash-lite, gemini-2.0-pro |
+| **Claude** (Anthropic) | No | claude-haiku-4-5, claude-3.5-sonnet, claude-opus-4 |
+| **OpenAI** | No | gpt-4o, gpt-4o-mini, o1, o3 |
+| **Groq** | Yes | llama-3.3-70b, llama-4, mixtral-8x7b |
+| **xAI/Grok** | Beta | grok-3, grok-2, grok-beta |
+| **Ollama** | Local | Any locally installed model |
+
+---
+
+## Workspace Structure
+
+```
+~/.aiwb/
+├── config.json              # Main configuration
+├── .aiwb.env                # API keys (plaintext, chmod 600)
+├── .keys.age                # Encrypted keys (optional, requires age)
+├── .session                 # Session state
+└── workspace/
+    ├── outputs/             # Generated files (task_YYYYMMDD_HHMMSS.md)
+    ├── logs/
+    │   ├── chat_*.log       # Chat session logs
+    │   └── usage.jsonl      # Cost tracking (JSONL)
+    ├── tasks/               # Task prompt files
+    ├── templates/           # Reusable prompt templates
+    ├── projects/            # Project workspaces
+    ├── history/             # Session history
+    └── snapshots/           # Workspace snapshots
+```
+
+---
+
+## Documentation
+
+| Document | Description |
+|----------|-------------|
+| [QUICKSTART.md](QUICKSTART.md) | Get running in 5 minutes |
+| [docs/BACKEND_MODE.md](docs/BACKEND_MODE.md) | Headless/backend mode — rationale, API, and integration guide |
+| [docs/USAGE.md](docs/USAGE.md) | Full command and slash-command reference |
+| [docs/WORKFLOW-GUIDE.md](docs/WORKFLOW-GUIDE.md) | Mode-based workflow guide |
+| [docs/GITHUB_INTEGRATION.md](docs/GITHUB_INTEGRATION.md) | GitHub/git integration guide |
+| [docs/SWARM_MODE_GUIDE.md](docs/SWARM_MODE_GUIDE.md) | Swarm mode documentation |
+| [docs/CONTEXT_GUIDE.md](docs/CONTEXT_GUIDE.md) | Context management guide |
+| [docs/ARCHITECTURE_ANALYSIS.md](docs/ARCHITECTURE_ANALYSIS.md) | Deep architecture analysis |
+| [docs/CHANGELOG.md](docs/CHANGELOG.md) | Version history |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Future plans |
+
+---
+
+## For AI Assistants Working on This Codebase
+
+Read `claude.md` before starting work. It describes the token-saving context-loading strategy:
+- Focus on `/lib/**` and the main `aiwb` script for code changes
+- Only read `/docs/**` when explicitly needed
+- Prefer targeted file reads over bulk context loading
+
+---
+
+## Join the Crew & Support
+
+This is an open-source project built by and for the community.
 
 <a href="https://github.com/sponsors/juanitto-maker">
 <img src="https://img.shields.io/static/v1?label=Sponsor&message=%E2%9D%A4&logo=GitHub&color=%23fe8e86" alt="Sponsor">
@@ -193,4 +274,4 @@ This is an open-source project built by and for the community. Please consider c
 
 ---
 
-This project is licensed under the **GPL-3.0 License** - see the [LICENSE](docs/LICENSE) file for details.
+This project is licensed under the **GPL-3.0 License** — see the [docs/LICENSE](docs/LICENSE) file for details.

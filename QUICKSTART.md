@@ -402,10 +402,64 @@ brew install gum
 dos2unix ~/.local/bin/*.sh 2>/dev/null || sed -i 's/\r$//' ~/.local/bin/*.sh
 ```
 
+## Headless / Backend Mode (Advanced)
+
+AIWB can also be driven **non-interactively** by bots, CI pipelines, or any script that wants structured AI output without a terminal. This was added in the `AIWB_Backend` refactoring — see [docs/BACKEND_MODE.md](docs/BACKEND_MODE.md) for the full story.
+
+### Run the Full Pipeline Without a Terminal
+
+```bash
+# Generator-Verifier loop, zero interaction required
+aiwb headless \
+  --mode make \
+  --prompt "Create a Dockerfile for a Python 3.12 FastAPI app" \
+  --model gemini:gemini-2.5-flash \
+  --verifier claude:claude-haiku-4-5-20251001 \
+  --output Dockerfile \
+  --timeout 120
+```
+
+The output is written to `--output`. Exit code `0` = success, `124` = timed out.
+
+### JSON API (Single Call)
+
+For a simple single-turn AI call with JSON in and JSON out:
+
+```bash
+./backend-poc.sh '{"prompt":"Explain async/await in Python","provider":"gemini","model":"2.5-flash"}'
+# Returns: {"result":"...","provider":"gemini","model":"gemini","status":"ok"}
+```
+
+### Headless Flags Reference
+
+| Flag | Required | Description |
+|------|----------|-------------|
+| `--mode <make\|tweak\|debug>` | Yes | Workflow to run |
+| `--prompt <text>` | One of these | Inline instruction text |
+| `--instruct <file>` | One of these | Path to instruction file (.md/.txt) |
+| `--model <provider:name>` | No | e.g. `gemini:gemini-2.5-flash` |
+| `--verifier <provider:name>` | No | Enables Generator-Verifier loop |
+| `--context <path>` | No | File or directory to add as context |
+| `--output <file>` | No | Where to write the result |
+| `--timeout <secs>` | No | Pipeline timeout (default: 300) |
+
+### API Keys in Headless Mode
+
+Set keys via environment variables (no interactive key setup needed):
+
+```bash
+export GEMINI_API_KEY="your-key-here"
+export ANTHROPIC_API_KEY="your-key-here"
+aiwb headless --mode make --prompt "..." --output result.md
+```
+
+---
+
 ## Next Steps
 
 ### Learn More
 - **Full Documentation**: [docs/USAGE.md](docs/USAGE.md)
+- **Backend Mode Guide**: [docs/BACKEND_MODE.md](docs/BACKEND_MODE.md)
 - **Workflow Guide**: [docs/WORKFLOW-GUIDE.md](docs/WORKFLOW-GUIDE.md)
 - **Architecture Overview**: [docs/OVERVIEW.md](docs/OVERVIEW.md)
 - **Roadmap**: [docs/ROADMAP.md](docs/ROADMAP.md)
@@ -424,6 +478,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on contributing to AIWB.
 
 ---
 
-**Welcome to AIWB!** Happy coding with AI assistance! 🚀
+**Welcome to AIWB!** Happy coding with AI assistance!
 
 **Pro tip:** Start with `aiwb wizard` if you're new, or jump straight to `aiwb` + `/make` if you're ready to dive in!
