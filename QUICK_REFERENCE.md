@@ -1,319 +1,432 @@
-# AIWB Quick Reference - File Locations by Issue Type
+# AIWB Quick Reference
 
-## Context & Images Handling
-**Primary Files:**
-- `/home/user/AIworkbench/lib/modes.sh` (lines 199-296, 432-537)
-  - `menu_uploads()` - Add files/directories/images
-  - `menu_file_browser()` - Browse filesystem
-  - `menu_outputs_browser()` - Browse generated outputs
-
-**Global State:**
-- `MODE_UPLOADS=()` array in modes.sh (line 18)
-
-**Display:**
-- modes.sh lines 645-668: Context embedding in prompts
+A developer-facing map of where things live in the codebase. Use this to navigate quickly when debugging or adding features.
 
 ---
 
-## Workspace Exit Handling
-**Primary Files:**
-- `/home/user/AIworkbench/aiwb` (lines 17-44)
-  - `cleanup_on_interrupt()` - Main exit handler
-  - `trap cleanup_on_interrupt INT TERM` (line 44)
-  - Exit code 130 for interrupts
+## Codebase Layout
 
-**Cleanup Operations:**
-- Kill background jobs and curl processes
-- Clean `/tmp/aiwb_curl_*` temp files
-- Return exit code 130
+```
+aiwb                       — Main executable (~3,700 lines)
+lib/
+  api.sh                   — AI provider integrations (6 providers)
+  modes.sh                 — /make, /tweak, /debug workflow engine
+  github.sh                — GitHub/git operations
+  security.sh              — API key management & encryption
+  swarm.sh                 — Multi-agent swarm mode
+  context_state.sh         — Persistent context state across sessions
+  editor.sh                — Code editor integration
+  chat_router.sh           — Intent detection & auto-routing
+  ui.sh                    — Terminal UI (gum + plain fallback)
+  error.sh                 — Error handling & diagnostics
+  config.sh                — Configuration management
+  common.sh                — Platform utilities, logging, JSON helpers
+backend-poc.sh             — Headless backend entry point (JSON API + pipeline)
+```
 
 ---
 
-## File Viewing/Display Code
-**Primary Files:**
-- `/home/user/AIworkbench/lib/modes.sh` (lines 540-606)
-  - `menu_view_outputs()` - View generated outputs
-  - Shows file path, offers clipboard copy
+## Context & Uploads Handling
 
-**Secondary Locations:**
-- aiwb lines 667-673: Preview in cmd_generate()
-- aiwb lines 762-767: Preview in mode_run()
-- ui.sh lines 250-275: ui_info_box() for display
-- ui.sh lines 232-247: ui_header() for headers
+**Primary file:** `lib/modes.sh`
+
+| Function | Location | Purpose |
+|----------|----------|---------|
+| `menu_uploads()` | modes.sh ~199 | Add files/directories/images interactively |
+| `menu_file_browser()` | modes.sh ~244 | Filesystem browser for picking files |
+| `menu_outputs_browser()` | modes.sh ~432 | Browse previously generated outputs |
+
+**Global state:**
+```bash
+MODE_UPLOADS=()    # Array of context files/dirs (modes.sh ~18)
+```
+
+**Context embedding in prompt:**
+```bash
+# modes.sh ~645–668: builds === CONTEXT FILES === block
+# - Individual files: full content
+# - Directories: first 5 files, first 20 lines each
+# - Images: separated for vision API
+```
+
+---
+
+## Headless / Backend Mode
+
+**Primary file:** `aiwb` (cmd_headless)
+
+| Function | Location | Purpose |
+|----------|----------|---------|
+| `cmd_headless()` | aiwb ~3201 | Non-interactive pipeline runner |
+| `_headless_copy_output()` | aiwb ~3182 | Copy output file to `--output` destination |
+
+**Environment variable:** `AIWB_HEADLESS=1` — enables headless mode.
+
+**Headless guards** (auto-resolve without blocking):
+- `ui_input` → returns empty string
+- `ui_confirm` → returns 0 (yes)
+- `ui_choose` → returns first option
+- `ui_pause` → no-op
+- Cost confirmation → auto-confirm
+- "What's next?" menu → skipped
+- Verifier failure → non-fatal
+
+**Timeout:**
+- Default: 300s (`AIWB_HEADLESS_TIMEOUT` env var)
+- Override: `--timeout <secs>` flag
+- Exit code `124` on timeout; partial output still saved
+
+See `docs/BACKEND_MODE.md` for full reference.
+
+---
+
+## Interrupt / Exit Handling
+
+**Primary file:** `aiwb`
+
+| Item | Location | Description |
+|------|----------|-------------|
+| `cleanup_on_interrupt()` | aiwb ~17 | SIGINT/TERM handler |
+| `trap cleanup_on_interrupt INT TERM` | aiwb ~44 | Trap registration |
+
+**Cleanup actions:**
+- Kill background jobs and orphaned curl processes
+- Remove `${TMPDIR:-/tmp}/aiwb_curl_*` temp files
+- Exit code `130` (SIGINT convention)
+
+---
+
+## File Viewing / Display
+
+**Primary file:** `lib/modes.sh`
+
+| Function | Location | Purpose |
+|----------|----------|---------|
+| `menu_view_outputs()` | modes.sh ~540 | View generated outputs |
+
+**Supporting locations:**
+- `lib/ui.sh` ~250: `ui_info_box()` — boxed content display
+- `lib/ui.sh` ~232: `ui_header()` — adaptive-width ruler header
 
 ---
 
 ## Menu Implementations
 
-### /context Menu
-**Location:** `/home/user/AIworkbench/aiwb` lines 950-1011
-**Function:** `cmd_context(subcommand, args)`
+### /context menu
+**File:** `aiwb` ~950 — `cmd_context()`
 
-Commands:
-- `add <files/dirs>` - Add to context
-- `list` - Show current context
-- `remove <item>` - Remove from context
-- `clear` - Clear all context
+| Subcommand | Action |
+|------------|--------|
+| `add <path>` | Add file or directory to context |
+| `list` | Show current context files |
+| `remove <item>` | Remove from context |
+| `clear` | Clear all context |
 
-### /models Menu
-**Location:** `/home/user/AIworkbench/aiwb` lines 1353-1405
-**Function:** `cmd_models()`
+Also see `lib/context_state.sh` for persistent context across sessions.
 
-Options:
-- Provider selection
-- Model selection
-- Preferences (auto-estimate, confirm before generate, show costs)
-- Cost tracking (monthly budget)
-- Security (audit, encryption, key testing)
+### /models menu
+**File:** `aiwb` ~1353 — `cmd_models()`
 
-### /maker or /make Menu
-**Location:** `/home/user/AIworkbench/lib/modes.sh` lines 904-965
-**Function:** `mode_loop("make")`
+Options: provider, model, auto-estimate, confirm-before-generate, costs, budget, security.
 
-Workflow:
-1. Prompt (set text instructions)
-2. Instruct (load from file)
-3. Model (choose provider/model)
-4. Uploads (add context files)
-5. Check (configure verification)
-6. Status (display current state)
-7. Run (execute generation)
-8. View outputs (browse outputs)
+### /make /tweak /debug modes
+**File:** `lib/modes.sh` ~904 — `mode_loop()`
 
-### /history Menu
-**Location:** `/home/user/AIworkbench/aiwb` lines 1497-1522
-**Function:** `cmd_history()`
+Workflow steps:
+1. `prompt` — set text instructions
+2. `instruct` — load from file
+3. `model` — choose provider/model
+4. `uploads` — add context files
+5. `check` — configure verification AI
+6. `status` — display current state
+7. `run` — execute (shows cost estimate first)
+8. View outputs
 
-Display: Chat logs with fzf, gum filter, or ls
-Logs in: `~/.aiwb/workspace/logs/chat_*.log`
+### /github menu
+**File:** `lib/github.sh` — `cmd_github()`
 
-### /costs Menu
-**Location:** `/home/user/AIworkbench/aiwb` lines 1525-1554
-**Function:** `cmd_costs()`
+Operations: status, sync, clone, add, commit, push, pull, fetch, branch management, issues, PRs, workflows, user info.
 
-Display:
-- Total spent (USD)
-- By provider breakdown
-- Recent activity (last 10)
-- Source: `~/.aiwb/workspace/logs/usage.jsonl`
+Notably: `github sync` — unified pull/push workflow (detects ahead/behind and handles all 4 sync scenarios).
 
----
+### /swarm menu
+**File:** `lib/swarm.sh` — `menu_swarm()`
 
-## AI Output/Streaming Code
-**Primary Files:**
-- `/home/user/AIworkbench/aiwb` (lines 534-574)
-  - `handle_chat_message()` - Main chat streaming
-  - `copy_to_clipboard()` (lines 491-532) - Post-response clipboard offer
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `SWARM_ENABLED` | false | On/off |
+| `SWARM_STRATEGY` | auto | auto or manual |
+| `SWARM_WORKERS` | 5 | Parallel worker count |
+| `SWARM_WORKER_PROVIDER` | gemini | Worker model provider |
+| `SWARM_AGGREGATOR_PROVIDER` | claude | Aggregator model provider |
+| `SWARM_MIN_TOKENS` | 100 | Token threshold to activate |
+| `SWARM_FORCE` | false | Force regardless of token count |
 
-**Streaming Implementation:**
-- api.sh: Uses buffered curl with temp files
-- aiwb: "Thinking..." indicator (simple, non-blocking)
-- modes.sh: "Generating response..." indicator
+### /history menu
+**File:** `aiwb` ~1497 — `cmd_history()`
 
-**Output Handling:**
-- Direct stdout for real-time display
-- Truncate logs only (>100 lines: first 50 + last 50)
-- Full output saved to files
+Chat logs: `~/.aiwb/workspace/logs/chat_*.log`
 
-**Clipboard:**
-- 5-second timeout for Ctrl+Y
-- Auto-detects: pbcopy, termux-clipboard-set, xclip, xsel, wl-copy
+### /costs menu
+**File:** `aiwb` ~1525 — `cmd_costs()`
+
+Shows total spent, per-provider breakdown, last 10 calls.
+Source: `~/.aiwb/workspace/logs/usage.jsonl`
 
 ---
 
-## External Storage Browsing
-**Primary Files:**
-- `/home/user/AIworkbench/lib/modes.sh` (lines 213-244)
-  - Storage location menu in `menu_uploads()`
-  - Paths checked: `$HOME/storage/shared`, `/storage/emulated/0`, `/sdcard`
+## Chat Intent Routing
 
-**Common.sh Support:**
-- `is_termux()` (lines 9-11) - Detects Termux
-- `get_platform()` (lines 21-27) - Returns platform type
+**File:** `lib/chat_router.sh`
 
-**Browser Features:**
-- Emoji indicators: 📁 (dir), 📄 (file)
-- Parent directory (..) navigation
-- Sorted display
-- Select files or whole directories
+`detect_message_intent()` classifies natural language into:
+
+| Intent | Example triggers | Action |
+|--------|-----------------|--------|
+| `scan` | "scan repo", "scan this" | Runs `/scanrepo` |
+| `analyze` | "analyze this app", "review code" | AI analysis of codebase |
+| `context` | "load context", "show context" | Context management |
+| `swarm` | "enable swarm", "use swarm mode" | Swarm configuration |
+| `status` | "show status", "check status" | Status display |
+| `edit` | "implement", "add", "fix", "refactor" | Routes to `/tweak` mode |
+| `generate` | "generate", "scaffold" | Routes to `/make` mode |
+| `chat` | Questions, everything else | AI chat response |
 
 ---
 
-## Instruct File Handling
-**Primary Files:**
-- `/home/user/AIworkbench/lib/modes.sh`
-  - `menu_instruct()` (lines 104-121) - Load from file
-  - `get_instruction_display()` (lines 50-58) - Show current file
-  - `mode_run()` (lines 619-623) - Use file in execution
+## AI Output / API Streaming
 
-**Features:**
-- Load markdown/text files as instructions
-- Stored in: `MODE_INSTRUCT_FILE` global
-- Conflicts with `MODE_PROMPT` (mutually exclusive)
-- Word count display
-- Content embedded in final prompt
+**Primary file:** `aiwb`
 
-**File Format:**
-- Plain text or markdown
-- Any extension acceptable
-- Full content included in request
+| Function | Location | Purpose |
+|----------|----------|---------|
+| `handle_chat_message()` | aiwb ~534 | Main chat message handler |
+| `copy_to_clipboard()` | aiwb ~491 | Post-response clipboard offer |
+
+**Clipboard detection order:** `pbcopy` → `termux-clipboard-set` → `xclip` → `xsel` → `wl-copy`
 
 ---
 
 ## API & Provider Implementation
-**Location:** `/home/user/AIworkbench/lib/api.sh`
 
-**Provider Functions:**
-- Gemini: `call_gemini()` (lines 148-260)
-- Claude: `call_claude()` (lines 266-360)
-- OpenAI: `call_openai()` (lines 366-480)
-- Groq: `call_groq()` (lines 486-593)
-- xAI: `call_xai()` (lines 599-706)
-- Ollama: `call_ollama()` (lines 712-799)
+**File:** `lib/api.sh`
 
-**Unified Interface:**
-- `call_api(prompt, provider, model, max_tokens)` (lines 806-855)
-- `estimate_tokens(text)` (lines 127-142)
-- `calculate_cost(provider, model, input_tokens, output_tokens)` (lines 935-952)
+| Function | Location | Purpose |
+|----------|----------|---------|
+| `call_gemini()` | api.sh ~148 | Google Gemini API call |
+| `call_claude()` | api.sh ~266 | Anthropic Claude API call |
+| `call_openai()` | api.sh ~366 | OpenAI API call |
+| `call_groq()` | api.sh ~486 | Groq API call |
+| `call_xai()` | api.sh ~599 | xAI/Grok API call |
+| `call_ollama()` | api.sh ~712 | Ollama local model call |
+| `call_api()` | api.sh ~806 | Unified dispatcher |
+| `estimate_tokens()` | api.sh ~127 | Token count estimate (chars/4) |
+| `calculate_cost()` | api.sh ~935 | Cost calculation by provider |
+| `display_api_error()` | api.sh ~12 | Detailed error display |
+| `get_api_key()` | api.sh ~148 | Retrieve key for provider |
+| `has_api_key()` | api.sh ~180 | Check if key exists |
 
-**Error Handling:**
-- `display_api_error()` (lines 12-63) - Comprehensive error display
-- Timeout: 300s, Connect: 10s
-- Exit code 130 on interrupt
-- Temp file cleanup on error
+**API endpoints:**
+
+| Provider | Endpoint |
+|----------|----------|
+| Gemini | `https://generativelanguage.googleapis.com/v1beta/models` |
+| Claude | `https://api.anthropic.com/v1/messages` |
+| OpenAI | `https://api.openai.com/v1/chat/completions` |
+| Groq | `https://api.groq.com/openai/v1/chat/completions` |
+| xAI | `https://api.x.ai/v1/chat/completions` |
+| Ollama | `http://localhost:11434/api/generate` |
+
+**Timeouts:** 10s connect, 300s max request.
+
+---
+
+## Context State (Persistent)
+
+**File:** `lib/context_state.sh`
+
+Manages context that persists across sessions (loaded from `/scanrepo` or `/smartscan`).
+
+| Function | Purpose |
+|----------|---------|
+| `context_state_exists()` | Check if saved context exists |
+| `context_state_get()` | Read a field from context state |
+| `context_state_list_files()` | List files in saved context |
+| `context_state_load_into_mode()` | Load saved files into MODE_UPLOADS |
+| `context_state_show()` | Display current context state |
+| `context_state_estimate_tokens()` | Estimate tokens from saved context |
 
 ---
 
 ## Configuration & State Files
-**Location:** `~/.aiwb/`
 
-**Files:**
-- `config.json` - Main configuration (provider, model, preferences)
-- `.session` - Session state (workspace, task, project)
-- `.aiwb.env` - API keys (bash exports, 600 permissions)
-- `.keys.age` - Encrypted keys (optional)
+**Runtime location:** `~/.aiwb/`
 
-**Workspace:**
-- `workspace/outputs/` - Generated files (*.md)
-- `workspace/logs/chat_*.log` - Chat history
-- `workspace/logs/usage.jsonl` - API usage tracking
-- `workspace/tasks/` - Task prompts
-- `workspace/templates/` - Workflow templates
+| File | Purpose |
+|------|---------|
+| `config.json` | Provider, model, preferences (JSON) |
+| `.aiwb.env` | API keys in bash `export` format (chmod 600) |
+| `.keys.age` | Encrypted keys (optional, requires `age`) |
+| `.session` | Current session state (JSON) |
+
+**Workspace:** `~/.aiwb/workspace/`
+
+| Path | Contents |
+|------|----------|
+| `outputs/` | Generated files (`task_YYYYMMDD_HHMMSS.md`) |
+| `logs/chat_*.log` | Chat session logs (rotated) |
+| `logs/usage.jsonl` | Cost tracking (JSONL) |
+| `tasks/` | Task prompt files |
+| `templates/` | Reusable workflow templates |
+| `projects/` | Project workspaces |
+| `history/` | Session history |
+| `snapshots/` | Workspace snapshots |
 
 ---
 
 ## Key Global Variables
-**modes.sh (line 13-21):**
+
+**`lib/modes.sh` ~13:**
 ```bash
-MODE_CURRENT=""              # make, tweak, or debug
-MODE_PROMPT=""               # Text instructions
-MODE_INSTRUCT_FILE=""        # File-based instructions
-MODE_MODEL_PROVIDER=""       # Provider (gemini, claude, etc)
-MODE_MODEL_NAME=""           # Specific model
-MODE_UPLOADS=()              # Array of context files
-MODE_CHECK_PROVIDER=""       # Verification provider
-MODE_CHECK_MODEL=""          # Verification model
-MODE_CHECK_INSTRUCT=""       # Custom verification instructions
+MODE_CURRENT=""          # make | tweak | debug
+MODE_PROMPT=""           # Text instructions
+MODE_INSTRUCT_FILE=""    # Path to instruction file
+MODE_MODEL_PROVIDER=""   # Provider (gemini, claude, etc.)
+MODE_MODEL_NAME=""       # Specific model name
+MODE_UPLOADS=()          # Array of context files/dirs
+MODE_CHECK_PROVIDER=""   # Verification provider
+MODE_CHECK_MODEL=""      # Verification model
+MODE_CHECK_INSTRUCT=""   # Custom verification instructions
 ```
 
-**aiwb (line 14):**
+**`aiwb`:**
 ```bash
-AIWB_IN_API_CALL=0           # Track if in API call
+AIWB_IN_API_CALL=0       # True when inside an API call
+AIWB_HEADLESS            # 1 = headless/non-interactive mode
+AIWB_HEADLESS_TIMEOUT    # Pipeline timeout in seconds (default 300)
+```
+
+---
+
+## Temp File Handling (Cross-Platform)
+
+**File:** `lib/common.sh`
+
+```bash
+# Always use this instead of bare mktemp:
+aiwb_mktemp [-t template] [-d]
+# Respects $TMPDIR (needed for Termux where /tmp is read-only)
+
+# Get the correct temp directory:
+get_tmp_dir
+# Returns $TMPDIR if set, otherwise /tmp
+
+# Safe working directory access:
+safe_cwd
+# Returns current dir, falls back to $HOME or / if CWD vanished
 ```
 
 ---
 
 ## Error Codes
-- 0: Success
-- 1: General error
-- 2: Command misuse
-- 3: Missing dependency
-- 4: Configuration error
-- 5: API key error
-- 6: API call failed
-- 7: Network error
-- 8: Authentication failed
-- 9: Rate limit exceeded
-- 10: File not found
-- 11: Permission denied
-- 12: Invalid input
-- **130: Interrupted (Ctrl+C)**
+
+| Code | Meaning |
+|------|---------|
+| 0 | Success |
+| 1 | General error |
+| 2 | Command misuse |
+| 3 | Missing dependency |
+| 4 | Configuration error |
+| 5 | API key error |
+| 6 | API call failed |
+| 7 | Network error |
+| 8 | Authentication failed |
+| 9 | Rate limit exceeded |
+| 10 | File not found |
+| 11 | Permission denied |
+| 12 | Invalid input |
+| 124 | Headless pipeline timeout |
+| 130 | Interrupted (Ctrl+C / SIGINT) |
 
 ---
 
 ## Debug & Troubleshooting
 
-**Enable Debug Mode:**
 ```bash
+# Enable debug output
 AIWB_DEBUG=1 aiwb [command]
-```
 
-**View Logs:**
-```bash
-~/.aiwb/workspace/logs/
-  ├── chat_*.log         (chat history)
-  └── usage.jsonl        (API usage)
-```
+# View logs
+ls ~/.aiwb/workspace/logs/
+# chat_*.log     — conversation history
+# usage.jsonl    — API usage & costs
 
-**Check Configuration:**
-```bash
-~/.aiwb/config.json
-```
-
-**View API Keys:**
-```bash
-~/.aiwb/.aiwb.env
+# System health check
+aiwb doctor
 ```
 
 ---
 
-## Implementation Notes
+## Implementation Patterns
 
-### Interrupt Handling Pattern
-All API calls should:
-1. Check exit code 130 from `call_api()`
-2. Return 130 if interrupted
-3. Avoid cleanup (handled globally)
+### Interrupt Handling
+All API call sites should:
+1. Check for exit code `130` from `call_api()`
+2. Propagate `130` up the call stack
+3. Avoid cleanup (handled by the global `cleanup_on_interrupt` trap)
 
 ### File Context Pattern
-When adding context:
-1. Read file with `cat "$file"`
-2. Embed in prompt with separator
-3. For directories: list key files, show first 20 lines
-4. Embed in final prompt before API call
+When embedding context in a prompt:
+1. Read file with `cat "$file"` (or `head -20` for dirs)
+2. Wrap in `=== CONTEXT FILES ===` block
+3. Separate images for vision API
+4. Estimate tokens before sending
 
 ### Menu Pattern
-All menus:
-1. Use `ui_choose()` for selection
-2. Load current state from globals
+All interactive menus:
+1. Use `ui_choose()` for selection (falls back to plain `read`)
+2. Load state from global `MODE_*` variables
 3. Update globals on changes
-4. Return 0 on success, 130 on interrupt
-5. Show "Back" option for navigation
+4. Return `0` on success, `130` on interrupt
+5. Always include a "Back" option
 
-### Output Display Pattern
-- Use `cat` for small files
-- Use `less` for large files
-- Offer clipboard copy
-- Show file path
-- Allow pagination
+### Headless Guard Pattern
+For functions that block interactively:
+```bash
+my_interactive_function() {
+    if [[ "${AIWB_HEADLESS:-0}" == "1" ]]; then
+        # Provide a sensible non-interactive default
+        return 0
+    fi
+    # ... normal interactive code ...
+}
+```
 
 ---
 
 ## File Locations Summary
-| Feature | Primary File | Line Range |
-|---------|---|---|
-| Context handling | modes.sh | 199-296, 645-668 |
-| Exit cleanup | aiwb | 17-44 |
-| File viewing | modes.sh | 540-606 |
-| /context menu | aiwb | 950-1011 |
-| /models menu | aiwb | 1353-1405 |
-| /make mode | modes.sh | 904-965 |
-| /history menu | aiwb | 1497-1522 |
-| /costs menu | aiwb | 1525-1554 |
-| API calls | api.sh | 148-855 |
-| Instruct files | modes.sh | 104-121 |
-| External storage | modes.sh | 213-244 |
+
+| Feature | Primary File | Approx. Location |
+|---------|-------------|-----------------|
+| Context/Uploads | modes.sh | ~199, ~645 |
+| Headless mode | aiwb | ~3182, ~3201 |
+| Exit/cleanup | aiwb | ~17–44 |
+| File viewing | modes.sh | ~540 |
+| /context menu | aiwb | ~950 |
+| /models menu | aiwb | ~1353 |
+| /make mode | modes.sh | ~904 |
+| /history menu | aiwb | ~1497 |
+| /costs menu | aiwb | ~1525 |
+| API calls | api.sh | ~148–855 |
+| Instruct files | modes.sh | ~104 |
+| External storage browse | modes.sh | ~213 |
 | Error handling | error.sh | Full file |
-| Config mgmt | config.sh | Full file |
+| Config management | config.sh | Full file |
 | Platform support | common.sh | Full file |
 | UI components | ui.sh | Full file |
+| Context state | context_state.sh | Full file |
+| Chat routing | chat_router.sh | Full file |
+| Editor integration | editor.sh | Full file |
+| GitHub integration | github.sh | Full file |
+| Swarm mode | swarm.sh | Full file |
+| Security/keys | security.sh | Full file |

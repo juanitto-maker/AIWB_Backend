@@ -2,6 +2,67 @@
 
 All notable changes to AIWB will be documented in this file.
 
+## [3.1.0] - 2026-02-25
+
+### Backend Refactoring — Headless Mode & Termux Safety
+
+This release transforms AIWB into a **dual-mode platform**: it remains a fully-featured interactive CLI tool while also working as a **headless backend engine** for bots, CI pipelines, and external automation.
+
+See [docs/BACKEND_MODE.md](BACKEND_MODE.md) for the full rationale and API reference.
+
+### Added
+
+**Headless / Backend Mode:**
+- `aiwb headless` — new subcommand that runs the full Generator-Verifier pipeline non-interactively
+  - Flags: `--mode`, `--prompt`, `--instruct`, `--model`, `--verifier`, `--check-instruct`, `--context`, `--output`, `--timeout`
+  - Exit codes: `0` success, `124` timeout, `130` interrupted
+- `AIWB_HEADLESS` environment variable — activates headless mode throughout all subsystems
+- `AIWB_HEADLESS_TIMEOUT` config key — default pipeline timeout (300s)
+- Watchdog timer — background process that saves partial output and exits cleanly on timeout
+- `AIWB_HEADLESS` auto-clear at startup — prevents leaked env variable from disabling TUI for interactive users
+
+**`backend-poc.sh` rewritten as dual-mode entry point:**
+- Mode 1: JSON-in/JSON-out single API call (no Generator-Verifier)
+- Mode 2: `--pipeline` flag delegates to `aiwb headless` for full pipeline execution
+
+**Termux / Android Safety:**
+- `aiwb_mktemp` helper — `mktemp` wrapper that respects `$TMPDIR` (required on Android where `/tmp` is read-only)
+- `get_tmp_dir` — returns `$TMPDIR` or `/tmp` as appropriate
+- `safe_cwd` — returns current directory, falling back to `$HOME` or `/` if CWD has vanished
+- CWD safety check at startup — handles case where bot spawns `aiwb` after Android app switch invalidates the old CWD
+- All 12 library files updated to use `aiwb_mktemp` instead of bare `mktemp`
+
+**UI Improvements:**
+- `ui_logo` — ASCII art logo on interactive chat startup and `/clear` (replaces plain header text)
+- `ui_header` — now adapts to terminal width with a ruler-style divider
+
+**Headless guards in all UI functions:**
+- `ui_input` → returns empty string in headless mode
+- `ui_confirm` → auto-confirms (returns 0)
+- `ui_choose` → returns first option
+- `ui_pause` → no-op
+
+**Headless guards in workflow engine (`lib/modes.sh`):**
+- Cost confirmation dialog → auto-confirmed
+- Verifier failure → non-fatal (generator output still saved)
+- "What's next?" post-run menu → skipped entirely
+
+### Changed
+
+- Interactive chat startup now calls `ui_logo` instead of `ui_header "AIWB Interactive Chat"`
+- `/clear` command also calls `ui_logo` for consistency
+- `backend-poc.sh` completely rewritten (was a basic proof-of-concept; now a proper entry point)
+- All temp file handling uses `aiwb_mktemp` for cross-platform safety
+
+### Fixed
+
+- Headless runs no longer hang waiting for keyboard input
+- Termux: `mktemp` failures when `/tmp` is read-only
+- Termux: `pwd` failure when CWD is deleted during bot spawn
+- Cleanup `rm -f /tmp/aiwb_curl_*` now uses `${TMPDIR:-/tmp}` to catch Termux temp files
+
+---
+
 ## [3.0.0] - 2026-01-01
 
 ### 🎉 Major Release - GitHub Integration & Enhanced Workflows
