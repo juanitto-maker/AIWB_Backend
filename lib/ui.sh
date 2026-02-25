@@ -23,6 +23,12 @@ ui_input() {
     local default="${2:-}"
     local placeholder="${3:-$prompt}"
 
+    # In headless/bot mode, return default immediately without prompting
+    if [[ "${AIWB_HEADLESS:-0}" == "1" ]]; then
+        echo "${default:-}"
+        return 0
+    fi
+
     # Only use gum if stdin is a terminal (not piped)
     if [[ -t 0 ]] && [[ "${AIWB_TEST_MODE:-0}" != "1" ]] && $GUM_AVAILABLE; then
         gum input --placeholder "$placeholder" ${default:+--value "$default"}
@@ -46,6 +52,11 @@ ui_input() {
 ui_password() {
     local prompt="$1"
 
+    # In headless/bot mode, passwords must come from the environment or files
+    if [[ "${AIWB_HEADLESS:-0}" == "1" ]]; then
+        return 1
+    fi
+
     if $GUM_AVAILABLE; then
         gum input --password --placeholder "$prompt"
     else
@@ -65,6 +76,12 @@ ui_write() {
     local prompt="${1:-Enter text (Ctrl+D when done):}"
     local height="${2:-10}"
 
+    # In headless/bot mode, read from stdin without a prompt
+    if [[ "${AIWB_HEADLESS:-0}" == "1" ]]; then
+        cat
+        return 0
+    fi
+
     if $GUM_AVAILABLE; then
         gum write --placeholder "$prompt" --height "$height"
     else
@@ -82,6 +99,12 @@ ui_choose() {
     local header="${1:-Choose:}"
     shift
     local options=("$@")
+
+    # In headless/bot mode, return the first option without prompting
+    if [[ "${AIWB_HEADLESS:-0}" == "1" ]]; then
+        [[ ${#options[@]} -gt 0 ]] && echo "${options[0]}"
+        return 0
+    fi
 
     if $GUM_AVAILABLE; then
         printf '%s\n' "${options[@]}" | gum choose --header "$header" --height "$AIWB_UI_MENU_HEIGHT"
@@ -108,6 +131,11 @@ ui_choose_multi() {
     local header="${1:-Choose (space to select, enter to confirm):}"
     shift
     local options=("$@")
+
+    # In headless/bot mode, return no selections (caller should use defaults)
+    if [[ "${AIWB_HEADLESS:-0}" == "1" ]]; then
+        return 0
+    fi
 
     if $GUM_AVAILABLE; then
         printf '%s\n' "${options[@]}" | gum choose --no-limit --header "$header"
@@ -139,6 +167,12 @@ ui_filter() {
     shift
     local options=("$@")
 
+    # In headless/bot mode, return the first option without prompting
+    if [[ "${AIWB_HEADLESS:-0}" == "1" ]]; then
+        [[ ${#options[@]} -gt 0 ]] && echo "${options[0]}"
+        return 0
+    fi
+
     if $GUM_AVAILABLE; then
         printf '%s\n' "${options[@]}" | gum filter --placeholder "$placeholder" --height "$AIWB_UI_MENU_HEIGHT"
     else
@@ -166,6 +200,11 @@ ui_confirm() {
     local prompt="${1:-Are you sure?}"
     local default="${2:-no}"  # yes or no
 
+    # In headless/bot mode, auto-answer with the default
+    if [[ "${AIWB_HEADLESS:-0}" == "1" ]]; then
+        [[ "$default" == "yes" ]] && return 0 || return 1
+    fi
+
     if $GUM_AVAILABLE; then
         if [[ "$default" == "yes" ]]; then
             gum confirm --default=true "$prompt"
@@ -181,17 +220,17 @@ ui_confirm() {
 ui_pause() {
     local prompt="${1:-Press enter to continue...}"
 
-    if [[ -t 0 ]] && [[ "${AIWB_TEST_MODE:-0}" != "1" ]]; then
-        if $GUM_AVAILABLE; then
-            # Use gum input with no value needed, just press enter
-            echo "$prompt"
-            read -r </dev/tty
-        else
-            read -rp "$prompt " </dev/tty
-        fi
-    else
-        # In non-interactive mode, just return
+    # In headless/bot mode or non-interactive mode, skip the pause
+    if [[ "${AIWB_HEADLESS:-0}" == "1" ]] || [[ ! -t 0 ]] || [[ "${AIWB_TEST_MODE:-0}" == "1" ]]; then
         return 0
+    fi
+
+    if $GUM_AVAILABLE; then
+        # Use gum input with no value needed, just press enter
+        echo "$prompt"
+        read -r </dev/tty
+    else
+        read -rp "$prompt " </dev/tty
     fi
 }
 
@@ -267,19 +306,40 @@ ui_clear_line() {
 # Display styled header
 ui_header() {
     local text="$1"
-    local width="${2:-60}"
+    local max_width="${2:-58}"
 
+    # Adapt to terminal width; cap so desktop doesn't get 200-char rulers
+    local tw
+    tw=$(tput cols 2>/dev/null)
+    tw=${tw:-40}
+    local width=$(( tw - 1 < max_width ? tw - 1 : max_width ))
+    (( width < 12 )) && width=12
+
+    # Build: ── Title ──────────────
+    local fill=$(( width - ${#text} - 4 ))
+    (( fill < 1 )) && fill=1
+    local rule
+    rule="$(printf '─%.0s' $(seq 1 "$fill"))"
+
+    echo ""
     if $GUM_AVAILABLE; then
-        gum style --border double --width "$width" --padding "1 2" --bold "$text"
+        gum style --bold --foreground 6 "── ${text} ${rule}"
     else
-        local line
-        line="$(printf '═%.0s' $(seq 1 $width))"
-        echo ""
-        echo "${BOLD}${CYAN}╔${line}╗${RESET}"
-        printf "${BOLD}${CYAN}║${RESET} ${BOLD}%-$((width))s${RESET} ${BOLD}${CYAN}║${RESET}\n" "$text"
-        echo "${BOLD}${CYAN}╚${line}╝${RESET}"
-        echo ""
+        printf "${BOLD}${CYAN}── ${text} ${rule}${RESET}\n"
     fi
+    echo ""
+}
+
+# Display AIWB ASCII art logo
+ui_logo() {
+    local version="v2.0.0"
+    echo ""
+    printf "${BOLD}${CYAN}  _      _    __      __   ___ ${RESET}\n"
+    printf "${BOLD}${CYAN} /_\\    | |   \\ \\    / /  | _ )${RESET}\n"
+    printf "${BOLD}${CYAN}/ _ \\   | |    \\ \\/\\/ /   | _ \\${RESET}\n"
+    printf "${BOLD}${CYAN}/_/ \\_\\ |_|     \\_/\\_/    |___/ ${RESET}\n"
+    printf "${DIM}  AI Workbench ${version}  ·  Generator → Verifier Loop${RESET}\n"
+    echo ""
 }
 
 # Display info box
@@ -383,6 +443,12 @@ ui_style() {
 ui_select_context_files() {
     local -a file_paths=("$@")
 
+    # In headless/bot mode, auto-select all context files
+    if [[ "${AIWB_HEADLESS:-0}" == "1" ]]; then
+        printf '%s\n' "${file_paths[@]}"
+        return 0
+    fi
+
     if [[ ${#file_paths[@]} -eq 0 ]]; then
         echo "No context files available" >&2
         return 1
@@ -392,7 +458,7 @@ ui_select_context_files() {
     local -a display_options=()
     local -a full_paths=()
     local workspace
-    workspace="$(config_get workspace 2>/dev/null || pwd)"
+    workspace="$(config_get workspace 2>/dev/null || safe_cwd)"
 
     for file in "${file_paths[@]}"; do
         # Try to make path relative to workspace for cleaner display
